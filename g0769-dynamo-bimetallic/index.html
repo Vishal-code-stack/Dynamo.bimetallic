@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>G0769: Dynamo Bimetallic</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#06090e;color-scheme:dark}
+html,body{height:100%;margin:0;background:var(--bg);overflow:hidden;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{display:flex;align-items:center;justify-content:center}
+#box{position:relative;container-type:size;box-shadow:0 0 44px rgba(0,0,0,.95);border:1px solid #1e2d3d}
+canvas{background:#091118;cursor:crosshair;width:100%;height:100%;display:block}
+#ui{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.4cqh;background:rgba(5,9,14,.86);text-align:center;font-size:2cqw;color:#dbeafe;font-family:Georgia,serif}
+#ui.off{display:none}
+#ui h1{font-size:5.2cqw;margin:0;color:#f59e0b;text-shadow:0 0 24px rgba(245,158,11,.55)}
+#ui h2{font-size:3.8cqw;margin:0;color:#f59e0b}
+#ui p{margin:.2em;max-width:74cqw;line-height:1.38;color:#cbd5e1;font-family:monospace;font-size:1.45cqw}
+.b{padding:.42em 1.5em;min-width:14em;border:2px solid #d97706;background:#0f172a;color:#fef3c7;border-radius:6px;font:inherit;font-weight:700;cursor:pointer;transition:.15s}
+.b:hover:not(:disabled){background:#d97706;color:#090d16}
+.b:disabled{opacity:.35;cursor:default}
+.row{display:flex;gap:1.5cqw;align-items:center;font-family:monospace;font-size:1.5cqw;color:#e2e8f0}
+input[type=range]{width:22cqw;accent-color:#f59e0b}
+.ld{width:30cqw;height:1.2cqh;border:1px solid #d97706;overflow:hidden;border-radius:2px}
+.ld i{display:block;height:100%;background:#f59e0b;animation:ld 1.2s forwards}
+@keyframes ld{from{width:0}to{width:100%}}
+#tc{position:absolute;inset:auto 0 6cqh 0;display:none;justify-content:space-between;padding:0 2cqw;pointer-events:none}
+#tc div{display:flex;gap:1cqw}
+#tc button{pointer-events:auto;min-width:7.5cqw;height:7.5cqw;border-radius:50%;border:2px solid #d97706;background:rgba(15,23,42,.78);color:#fef3c7;font-size:2.2cqw;touch-action:none}
+@media (pointer:coarse){#tc{display:flex}}
+</style>
+</head>
+<body>
+<div id="box">
+  <canvas id="c"></canvas>
+  <div id="tc">
+    <div>
+      <button data-k="ArrowLeft">◀</button>
+      <button data-k="ArrowRight">▶</button>
+      <button data-k="q">±</button>
+    </div>
+    <div>
+      <button data-k="f">F</button>
+      <button data-k=" ">🔥</button>
+      <button data-k="p">❚❚</button>
+    </div>
+  </div>
+  <div id="ui"></div>
+</div>
+<script>
+const C=document.getElementById('c'),X=C.getContext('2d'),W=960,H=600,TAU=Math.PI*2;
+C.width=W;C.height=H;
+function fit(){const s=Math.min(innerWidth/W,innerHeight/H);const b=document.getElementById('box');b.style.width=W*s+'px';b.style.height=H*s+'px'}
+addEventListener('resize',fit);fit();
+
+/* ===== Save, Audio, Achievements ===== */
+const $=id=>document.getElementById(id),U=$('ui');
+const DIF=['Easy','Normal','Hard'];
+const ACH={
+  fl:['First Bridge','Lock your first bimetallic bridge'],
+  cool:['Cool Operator','Clear a level with peak heat under 85%'],
+  damp:['Torque Tamer','Use the Coolant/Torque Damper [F]'],
+  l2:['Turbine Pilot','Clear Level 2: Backspin Torque Pits'],
+  l3:['Dynamo Master','Clear all three hydroelectric stages']
+};
+let save={un:1,best:[0,0,0],ach:{},set:{mus:.45,sfx:.7,dif:1},locks:0,damper:0};
+try{Object.assign(save,JSON.parse(localStorage.getItem('g0769')||'{}'))}catch(e){}
+const store=()=>{try{localStorage.setItem('g0769',JSON.stringify(save))}catch(e){}};
+let AC,mi=0;
+const actx=()=>{try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume()}catch(e){}};
+function tone(fr,d,ty,sl,v){try{if(!AC||v<=0)return;const o=AC.createOscillator(),g=AC.createGain(),n=AC.currentTime;o.type=ty;o.frequency.setValueAtTime(fr,n);if(sl)o.frequency.exponentialRampToValueAtTime(Math.max(30,fr+sl),n+d);g.gain.setValueAtTime(.13*v,n);g.gain.exponentialRampToValueAtTime(.0002,n+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(n+d)}catch(e){}}
+const sfx=(fr,d=.1,ty='sine',sl=0,v=1)=>tone(fr,d,ty,sl,v*save.set.sfx);
+const SCL=[0,2,5,7,10,7,5,2];
+setInterval(()=>{if(!AC||state!=='play')return;tone(110*2**(SCL[mi%8]/12),.45,'triangle',0,save.set.mus*.35);if(mi%4===0)tone(55,1.2,'sine',0,save.set.mus*.5);mi++},440);
+
+/* ===== Level Definitions ===== */
+const LV=[
+  {
+    name:'CALM TURBINE PIT',
+    time:0,
+    torquePeriod:0,
+    torqueStrength:0,
+    goalX:850,
+    platforms:[
+      {x:0,y:410,w:290},
+      {x:470,y:410,w:490}
+    ],
+    bridges:[
+      {x:290,y:410,w:180,pol:1,targetMin:0.52,targetMax:0.74,locked:false}
+    ]
+  },
+  {
+    name:'BACKSPIN TORQUE PITS',
+    time:105,
+    torquePeriod:7.5,
+    torqueStrength:210,
+    goalX:880,
+    platforms:[
+      {x:0,y:410,w:200},
+      {x:360,y:410,w:170},
+      {x:690,y:410,w:270}
+    ],
+    bridges:[
+      {x:200,y:410,w:160,pol:1,targetMin:0.55,targetMax:0.73,locked:false},
+      {x:530,y:410,w:160,pol:-1,targetMin:0.58,targetMax:0.75,locked:false}
+    ]
+  },
+  {
+    name:'GRAND HYDROELECTRIC DYNAMO',
+    time:135,
+    torquePeriod:5.5,
+    torqueStrength:250,
+    goalX:895,
+    platforms:[
+      {x:0,y:410,w:135},
+      {x:265,y:410,w:125},
+      {x:520,y:410,w:125},
+      {x:775,y:410,w:185}
+    ],
+    bridges:[
+      {x:135,y:410,w:130,pol:1,targetMin:0.56,targetMax:0.71,locked:false},
+      {x:390,y:410,w:130,pol:-1,targetMin:0.60,targetMax:0.74,locked:false},
+      {x:645,y:410,w:130,pol:1,targetMin:0.54,targetMax:0.68,locked:false}
+    ]
+  }
+];
+
+/* ===== Game State ===== */
+let lv=0,state='menu',back='menu',why='',t=0,time=0,shake=0,toast=null,pts=[],pp={};
+let plats=[],bridges=[];
+let veh={x:90,y:382,vx:0,vy:0,w:56,h:28,pol:-1,wheel:0,heat:0,maxHeat:0,bend:0,bending:false,grounded:true};
+let torqueTimer=0,torqueWarn=0,torqueActive=0,torqueDir=1;
+let dampTimer=0,dampCd=0;
+const keys={};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+function unlock(id){if(save.ach[id])return;save.ach[id]=1;store();toast={m:'Achievement: '+ACH[id][0],t:2.8};sfx(880,.35,'sine',440)}
+function burst(x,y,col,k){for(let i=0;i<k;i++){const a=Math.random()*TAU,s=45+Math.random()*200;pts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-40,l:.35+Math.random()*.45,c:col})}}
+
+function load(n){
+  lv=n;const L=LV[n],d=save.set.dif;
+  plats=L.platforms.map(p=>({...p}));
+  const pad=[0.05,0,-0.03][d];
+  bridges=L.bridges.map(b=>({...b,targetMin:clamp(b.targetMin-pad,0.35,0.8),targetMax:clamp(b.targetMax+pad,0.45,0.9),locked:false}));
+  veh={x:80,y:382,vx:0,vy:0,w:56,h:28,pol:-1,wheel:0,heat:0,maxHeat:0,bend:0,bending:false,grounded:true};
+  t=0;time=L.time?L.time*[1.25,1,0.85][d]:0;
+  torqueTimer=L.torquePeriod?L.torquePeriod*0.75:0;torqueWarn=0;torqueActive=0;torqueDir=1;
+  dampTimer=0;dampCd=0;shake=0;why='';pts=[];state='play';
+}
+
+function nearestBridge(){
+  let best=null,bd=1e9;
+  for(const b of bridges){
+    if(b.locked)continue;
+    const cx=b.x+b.w/2;
+    const d=Math.abs(veh.x-cx);
+    if(d<bd){bd=d;best=b}
+  }
+  return bd<180?best:null;
+}
+
+function togglePolarity(){
+  if(state!=='play')return;
+  veh.pol*=-1;
+  sfx(veh.pol>0?520:320,.08,'triangle',0,.7);
+  burst(veh.x,veh.y,veh.pol>0?'#f87171':'#38bdf8',8);
+}
+
+function activateDamper(){
+  if(!save.damper||dampCd>0||state!=='play')return;
+  dampTimer=3.0;dampCd=8.5;
+  unlock('damp');
+  sfx(220,.35,'triangle',-90);
+  toast={m:'Coolant / Torque Damper engaged!',t:1.4};
+  burst(veh.x,veh.y,'#38bdf8',18);
+}
+
+function releaseBend(){
+  if(!veh.bending)return;
+  veh.bending=false;
+  const b=nearestBridge();
+  if(!b){veh.heat=Math.max(0,veh.heat-0.18);return}
+  if(veh.pol===-b.pol && veh.heat>=b.targetMin && veh.heat<=b.targetMax){
+    b.locked=true;
+    save.locks++;
+    unlock('fl');
+    sfx(660,.28,'sine',330);
+    burst(b.x+b.w/2,b.y,'#4ade80',28);
+    shake=6;
+    toast={m:'Bridge Locked!',t:1.4};
+    veh.heat=Math.max(0,veh.heat-0.35);
+  }else if(veh.pol!==-b.pol){
+    sfx(150,.18,'sawtooth',-40);
+    toast={m:'Polarity mismatch! Press Q to flip.',t:1.5};
+  }else{
+    sfx(190,.16,'square',-30);
+    toast={m:veh.heat<b.targetMin?'Underheated — hold longer!':'Overheated past latch zone!',t:1.4};
+  }
+}
+
+function end(s,w){
+  if(state!=='play')return;
+  state=s;why=w;shake=s==='lose'?14:0;
+  if(s==='win'){
+    const L=LV[lv],sc=Math.round(1000+(L.time?time*12:Math.max(0,70-t)*10)+(1-veh.maxHeat)*400);
+    const nb=sc>save.best[lv];if(nb)save.best[lv]=sc;
+    save.un=Math.max(save.un,Math.min(3,lv+2));
+    if(lv===0)save.damper=1;
+    if(veh.maxHeat<0.85)unlock('cool');
+    if(lv===1)unlock('l2');
+    if(lv===2)unlock('l3');
+    store();
+    [523,659,784,1047].forEach((n,i)=>setTimeout(()=>sfx(n,.28,'triangle'),i*120));
+    show(`<h2>${lv<2?'Stage Cleared!':'Dynamo Mastered!'}</h2><p>Score: ${sc}${nb?' (New Best!)':''} · Peak Heat: ${Math.round(veh.maxHeat*100)}%</p>${lv===0?'<p>Coolant / Torque Damper unlocked! Press <b>F</b> to stabilize heat &amp; backspin.</p>':''}${lv<2?btn('next','Next Stage'):''}${btn('restart','Replay Stage')}${btn('menu','Main Menu')}`);
+  }else{
+    sfx(130,.8,'sawtooth',-80);
+    show(`<h2>System Failure</h2><p>${why}</p>${btn('restart','Retry Stage')}${btn('menu','Main Menu')}`);
+  }
+}
+
+/* ===== Gamepad ===== */
+function padPoll(){
+  const g=navigator.getGamepads&&navigator.getGamepads()[0];if(!g)return;
+  const B=i=>!!(g.buttons[i]&&g.buttons[i].pressed);
+  const set=(k,v)=>{if(pp[k]!==v){pp[k]=v;keys[k]=v}};
+  const edge=(k,v,fn)=>{if(v&&!pp[k])fn();pp[k]=v};
+  set('ArrowLeft',g.axes[0]<-.3);
+  set('ArrowRight',g.axes[0]>.3);
+  const b0=B(0);
+  if(b0&&!pp.b0)veh.bending=true;
+  if(!b0&&pp.b0)releaseBend();
+  pp.b0=b0;
+  edge('q',B(2),togglePolarity);
+  edge('f',B(1),activateDamper);
+  edge('p',B(9),()=>{if(state==='play')pm();else if(state==='pause')resume()});
+}
+
+/* ===== Update Loop ===== */
+function update(dt){
+  padPoll();
+  pts.forEach(q=>{q.x+=q.vx*dt;q.y+=q.vy*dt;q.vy+=280*dt;q.l-=dt});
+  pts=pts.filter(q=>q.l>0);
+  if(toast&&(toast.t-=dt)<=0)toast=null;
+  if(shake>0)shake*=0.88;
+  if(state!=='play')return;
+
+  const L=LV[lv];t+=dt;
+  if(L.time){time-=dt;if(time<=0)return end('lose','TIME EXPIRED: turbine pit flooded')}
+
+  dampTimer=Math.max(0,dampTimer-dt);
+  dampCd=Math.max(0,dampCd-dt);
+
+  // Backspin torque spikes
+  if(L.torquePeriod>0){
+    torqueTimer-=dt;
+    if(torqueTimer<=1.2 && torqueTimer>0)torqueWarn=1;
+    else torqueWarn=0;
+    if(torqueTimer<=0){
+      torqueTimer=L.torquePeriod;
+      torqueActive=0.85;
+      torqueDir=Math.random()<0.5?-1:1;
+      sfx(160,.25,'sawtooth',-40,.55);
+      shake=Math.max(shake,5);
+    }
+  }
+  if(torqueActive>0){
+    torqueActive-=dt;
+    const f=(dampTimer>0?0.25:1)*L.torqueStrength;
+    veh.vx+=torqueDir*f*dt;
+  }
+
+  // Movement
+  const left=keys.ArrowLeft||keys.a||keys.A;
+  const right=keys.ArrowRight||keys.d||keys.D;
+  const accel=520;
+  if(left)veh.vx-=accel*dt;
+  if(right)veh.vx+=accel*dt;
+  veh.vx*=Math.pow(0.08,dt);
+  veh.vx=clamp(veh.vx,-240,240);
+  veh.x=clamp(veh.x+veh.vx*dt,32,W-32);
+  veh.wheel+=veh.vx*dt*0.08;
+
+  // Heat / Bending
+  if(veh.bending){
+    const rate=dampTimer>0?0.28:0.46;
+    veh.heat=clamp(veh.heat+rate*dt,0,1.02);
+    veh.bend=clamp(veh.bend+3.2*dt,0,1);
+    veh.maxHeat=Math.max(veh.maxHeat,veh.heat);
+    if(veh.heat>=1.0){
+      burst(veh.x,veh.y,'#fb923c',24);
+      return end('lose','THERMAL OVERLOAD: bimetallic strip fused!');
+    }
+  }else{
+    veh.heat=Math.max(0,veh.heat-(dampTimer>0?0.48:0.26)*dt);
+    veh.bend=Math.max(0,veh.bend-4*dt);
+  }
+
+  // Ground / Pit collision
+  const onPlat=plats.some(p=>veh.x>=p.x-8 && veh.x<=p.x+p.w+8);
+  const onBridge=bridges.some(b=>b.locked && veh.x>=b.x-10 && veh.x<=b.x+b.w+10);
+  if(onPlat||onBridge){
+    veh.y=382;veh.vy=0;veh.grounded=true;
+  }else{
+    veh.grounded=false;
+    veh.vy+=760*dt;
+    veh.y+=veh.vy*dt;
+    if(veh.y>495){
+      burst(veh.x,490,'#38bdf8',26);
+      return end('lose','SPLASHDOWN: vehicle fell into the turbine pit!');
+    }
+  }
+
+  // Win check
+  if(veh.x>=L.goalX && bridges.every(b=>b.locked)){
+    return end('win','');
+  }
+}
+
+/* ===== Render ===== */
+function draw(){
+  X.save();
+  if(shake>0.2)X.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+  const bg=X.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#081018');bg.addColorStop(0.75,'#0b1a28');bg.addColorStop(1,'#04121d');
+  X.fillStyle=bg;X.fillRect(0,0,W,H);
+
+  // Churning water in pits
+  X.fillStyle='rgba(14,165,233,0.22)';
+  X.fillRect(0,490,W,110);
+  X.strokeStyle='rgba(56,189,248,0.45)';X.lineWidth=2;
+  X.beginPath();
+  for(let x=0;x<=W;x+=20){
+    const y=492+Math.sin(x*0.04+t*5)*6+Math.cos(x*0.02-t*3)*3;
+    if(x===0)X.moveTo(x,y);else X.lineTo(x,y);
+  }
+  X.stroke();
+
+  // Spinning turbines under pits
+  for(const b of bridges){
+    const cx=b.x+b.w/2,cy=515;
+    X.save();X.translate(cx,cy);X.rotate(t*(b.locked?1.4:3.2)*torqueDir);
+    X.strokeStyle='#1e3a5f';X.lineWidth=6;
+    for(let i=0;i<6;i++){X.rotate(TAU/6);X.beginPath();X.moveTo(0,0);X.lineTo(38,0);X.stroke()}
+    X.fillStyle='#334155';X.beginPath();X.arc(0,0,10,0,TAU);X.fill();
+    X.restore();
+  }
+
+  // Platforms
+  for(const p of plats){
+    X.fillStyle='#1e293b';X.fillRect(p.x,p.y,p.w,90);
+    X.fillStyle='#475569';X.fillRect(p.x,p.y,p.w,8);
+    X.strokeStyle='#64748b';X.lineWidth=1;X.strokeRect(p.x,p.y,p.w,90);
+  }
+
+  // Bridges & polarity blocks
+  for(const b of bridges){
+    const pc=b.pol>0?'#ef4444':'#38bdf8';
+    const pl=b.pol>0?'N (+)':'S (-)';
+    // Endpoint coils
+    X.fillStyle='#0f172a';X.fillRect(b.x-10,b.y-18,16,26);X.fillRect(b.x+b.w-6,b.y-18,16,26);
+    X.strokeStyle=pc;X.lineWidth=3;
+    X.strokeRect(b.x-10,b.y-18,16,26);X.strokeRect(b.x+b.w-6,b.y-18,16,26);
+    X.fillStyle=pc;X.font='bold 11px monospace';X.textAlign='center';
+    X.fillText(pl,b.x+b.w/2,b.y-24);
+
+    if(b.locked){
+      X.fillStyle='#166534';X.fillRect(b.x,b.y,b.w,14);
+      X.strokeStyle='#4ade80';X.lineWidth=2;X.strokeRect(b.x,b.y,b.w,14);
+      X.fillStyle='#86efac';X.font='bold 11px monospace';X.fillText('LOCKED',b.x+b.w/2,b.y+28);
+    }else{
+      X.setLineDash([6,6]);X.strokeStyle=pc;X.lineWidth=2;
+      X.strokeRect(b.x,b.y+2,b.w,10);X.setLineDash([]);
+      // Target heat gauge above bridge
+      const gx=b.x+10,gy=b.y-52,gw=b.w-20,gh=10;
+      X.fillStyle='#0f172a';X.fillRect(gx,gy,gw,gh);
+      X.fillStyle='#22c55e';X.fillRect(gx+gw*b.targetMin,gy,gw*(b.targetMax-b.targetMin),gh);
+      if(nearestBridge()===b){
+        const mx=gx+gw*clamp(veh.heat,0,1);
+        X.fillStyle='#fef08a';X.fillRect(mx-2,gy-3,4,gh+6);
+      }
+      X.strokeStyle='#94a3b8';X.lineWidth=1;X.strokeRect(gx,gy,gw,gh);
+    }
+  }
+
+  // Goal beacon
+  const L=LV[lv];
+  X.fillStyle=bridges.every(b=>b.locked)?'#4ade80':'#f59e0b';
+  X.fillRect(L.goalX-4,332,8,78);
+  X.beginPath();X.arc(L.goalX,326,10,0,TAU);X.fill();
+  X.font='bold 11px monospace';X.textAlign='center';
+  X.fillText('EXIT',L.goalX,310);
+
+  // Vehicle (flywheel-coil bimetallic)
+  const vc=veh.pol>0?'#f87171':'#38bdf8';
+  X.save();X.translate(veh.x,veh.y);
+  // Bimetallic strip arc
+  X.strokeStyle=veh.heat>0.78?'#fb923c':(veh.heat>0.5?'#facc15':'#cbd5e1');
+  X.lineWidth=5;X.beginPath();
+  const bendH=18+veh.bend*20;
+  X.moveTo(-22,-10);X.quadraticCurveTo(0,-10-bendH,22,-10);X.stroke();
+  // Chassis
+  X.fillStyle='#1e293b';X.fillRect(-veh.w/2,-10,veh.w,22);
+  X.strokeStyle=vc;X.lineWidth=3;X.strokeRect(-veh.w/2,-10,veh.w,22);
+  // Flywheel
+  X.save();X.rotate(veh.wheel);X.strokeStyle='#f59e0b';X.lineWidth=2.5;
+  X.beginPath();X.arc(0,0,10,0,TAU);X.stroke();
+  X.beginPath();X.moveTo(-10,0);X.lineTo(10,0);X.moveTo(0,-10);X.lineTo(0,10);X.stroke();
+  X.restore();
+  // Wheels
+  X.fillStyle='#94a3b8';
+  X.beginPath();X.arc(-18,16,8,0,TAU);X.arc(18,16,8,0,TAU);X.fill();
+  X.fillStyle=vc;X.font='bold 10px monospace';X.textAlign='center';
+  X.fillText(veh.pol>0?'N (+)':'S (-)',0,-26);
+  X.restore();
+
+  // Particles
+  for(const q of pts){
+    X.globalAlpha=Math.max(0,q.l*2);X.fillStyle=q.c;
+    X.fillRect(q.x,q.y,4,4);
+  }
+  X.globalAlpha=1;
+
+  // HUD
+  X.fillStyle='rgba(5,9,14,0.88)';X.fillRect(0,0,W,52);X.fillRect(0,562,W,38);
+  X.fillStyle='#f59e0b';X.font='bold 15px Georgia,serif';X.textAlign='left';
+  X.fillText(`STAGE ${lv+1}/3 — ${L.name}`,14,22);
+  X.fillStyle='#e2e8f0';X.font='12px monospace';X.textAlign='center';
+  X.fillText(`BRIDGES ${bridges.filter(b=>b.locked).length}/${bridges.length}`,W/2+50,22);
+  X.textAlign='right';
+  X.fillText(L.time?`TIME ${Math.max(0,time).toFixed(1)}s`:'TIME: UNTIMED',W-14,22);
+
+  // Torque warning
+  if(torqueWarn||torqueActive>0){
+    X.fillStyle=torqueActive>0?'#ef4444':'#facc15';
+    X.font='bold 13px monospace';X.textAlign='center';
+    X.fillText(torqueActive>0?'⚠ BACKSPIN TORQUE SPIKE!':'⚠ TORQUE SPIKE INCOMING',W/2,42);
+  }else if(lv===0){
+    X.fillStyle='#cbd5e1';X.font='12px monospace';X.textAlign='center';
+    X.fillText('Flip polarity [Q] opposite the bridge, hold [SPACE] to heat inside green zone, release to lock.',W/2,42);
+  }
+
+  // Bottom bar
+  X.fillStyle='#0f172a';X.fillRect(14,572,180,14);
+  X.fillStyle=veh.heat>0.78?'#ef4444':(veh.heat>0.5?'#22c55e':'#38bdf8');
+  X.fillRect(14,572,180*clamp(veh.heat,0,1),14);
+  X.strokeStyle='#64748b';X.strokeRect(14,572,180,14);
+  X.fillStyle='#f8fafc';X.font='10px monospace';X.textAlign='left';
+  X.fillText(`HEAT ${Math.round(veh.heat*100)}%`,20,583);
+
+  X.fillStyle=dampTimer>0?'#38bdf8':(save.damper?(dampCd<=0?'#4ade80':'#94a3b8'):'#64748b');
+  X.fillText(save.damper?(dampTimer>0?`DAMPER ${dampTimer.toFixed(1)}s`:(dampCd<=0?'DAMPER READY [F]':`DAMPER ${Math.ceil(dampCd)}s`)):'DAMPER LOCKED (clear Stage 1)',210,583);
+
+  X.fillStyle='#94a3b8';X.textAlign='right';
+  X.fillText('A/D move · Q/R-Click polarity · SPACE/L-Click heat · F damper · P pause · R restart',W-14,583);
+
+  if(toast){
+    X.globalAlpha=Math.min(1,toast.t);
+    X.fillStyle='#fde047';X.font='bold 24px Georgia,serif';X.textAlign='center';
+    X.fillText(toast.m,W/2,120);X.globalAlpha=1;
+  }
+  X.restore();
+}
+
+/* ===== Menus ===== */
+const btn=(a,t,x='')=>`<button class="b" data-a="${a}" ${x}>${t}</button>`;
+const show=h=>{U.innerHTML=h;U.className=''};
+function menu(){
+  state='menu';back='menu';
+  show(`<h1>G0769: DYNAMO BIMETALLIC</h1><p>Bend thermal strips, pair opposite polarity blocks, and lock bridges over spinning hydroelectric turbine pits.</p>${btn('new','Launch Mission')}${btn('cont','Continue',save.un>1?'':'disabled')}${btn('lv','Stage Select')}${btn('set','Settings')}${btn('ach','Achievements')}${btn('cred','Credits')}`);
+}
+function levels(){
+  show(`<h2>Stage Select</h2>${LV.map((l,i)=>btn('go:'+i,`${i+1}. ${l.name}${save.best[i]?' · best '+save.best[i]:''}`,i<save.un?'':'disabled')).join('')}${btn('menu','Back')}`);
+}
+function sett(){
+  show(`<h2>Settings</h2><div class="row">Music <input type="range" min="0" max="1" step=".05" value="${save.set.mus}" oninput="save.set.mus=+this.value;store()"></div><div class="row">Effects <input type="range" min="0" max="1" step=".05" value="${save.set.sfx}" oninput="save.set.sfx=+this.value;store()"></div>${btn('dif','Difficulty: '+DIF[save.set.dif])}${btn('fs','Toggle Fullscreen')}<p>A/D or Arrows drive · Q/Right-Click polarity · SPACE/Left-Click heat &amp; bend · F damper · P pause · R restart</p>${btn('reset','Reset Save')}${btn(back,'Back')}`);
+}
+function achs(){
+  show(`<h2>Achievements</h2>${Object.keys(ACH).map(k=>`<p>${save.ach[k]?'★':'☆'} <b>${ACH[k][0]}</b>: ${ACH[k][1]}</p>`).join('')}${btn('menu','Back')}`);
+}
+function cred(){
+  show(`<h2>Credits</h2><p>G0769: Dynamo Bimetallic — single-file HTML5 Canvas 2D vehicle game.</p><p>Total bridges locked: ${save.locks}</p>${btn('menu','Back')}`);
+}
+function pm(){
+  state='pause';back='pause';
+  show(`<h2>Paused</h2>${btn('resume','Resume')}${btn('restart','Restart Stage')}${btn('set','Settings')}${btn('menu','Main Menu')}`);
+}
+const resume=()=>{state='play';U.className='off'};
+const go=n=>{load(n);U.className='off';toast={m:`Stage ${n+1}: ${LV[n].name}`,t:2.4}};
+function act(a){
+  const[k,v]=a.split(':');
+  ({
+    new:()=>go(0),
+    cont:()=>go(Math.min(save.un-1,2)),
+    lv:levels,
+    go:()=>go(+v),
+    set:sett,
+    ach:achs,
+    cred,
+    menu,
+    resume,
+    restart:()=>go(lv),
+    next:()=>go(lv+1),
+    dif:()=>{save.set.dif=(save.set.dif+1)%3;store();sett()},
+    fs:()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}catch(e){}},
+    reset:()=>{save={un:1,best:[0,0,0],ach:{},set:save.set,locks:0,damper:0};store();sett()}
+  })[k]();
+}
+U.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;actx();sfx(600,.06,'square',0,.5);act(b.dataset.a)});
+
+/* ===== Input ===== */
+addEventListener('keydown',e=>{
+  const k=e.key.length===1?e.key.toLowerCase():e.key;
+  actx();
+  if([' ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))e.preventDefault();
+  keys[e.key]=true;
+  if(e.repeat)return;
+  if(k==='r'&&state!=='menu'){go(lv);return}
+  if(k==='p'||k==='Escape'){if(state==='play')pm();else if(state==='pause')resume();return}
+  if(k==='m'&&state==='play'){menu();return}
+  if(state==='win'&&k==='Enter'&&lv<2){go(lv+1);return}
+  if(state!=='play')return;
+  if(k==='q')togglePolarity();
+  if(k==='f')activateDamper();
+  if(e.key===' ')veh.bending=true;
+});
+addEventListener('keyup',e=>{
+  keys[e.key]=false;
+  if(e.key===' ')releaseBend();
+});
+C.addEventListener('contextmenu',e=>{e.preventDefault();togglePolarity()});
+C.addEventListener('mousedown',e=>{actx();if(state==='play'&&e.button===0)veh.bending=true});
+addEventListener('mouseup',e=>{if(e.button===0)releaseBend()});
+
+document.querySelectorAll('#tc button').forEach(b=>{
+  const k=b.dataset.k;
+  b.addEventListener('pointerdown',e=>{
+    e.preventDefault();e.stopPropagation();actx();
+    if(k==='q')togglePolarity();
+    else if(k==='f')activateDamper();
+    else if(k==='p'){if(state==='play')pm();else if(state==='pause')resume()}
+    else if(k===' ')veh.bending=true;
+    else keys[k]=true;
+  });
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>{
+    if(k===' ')releaseBend();
+    else if(['ArrowLeft','ArrowRight'].includes(k))keys[k]=false;
+  }));
+});
+
+/* ===== Boot ===== */
+let last=performance.now();
+function loop(n){const dt=Math.min(0.05,(n-last)/1000);last=n;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+show('<h1>G0769</h1><p>Spinning up hydroelectric dynamos...</p><div class="ld"><i></i></div>');
+setTimeout(menu,1200);
+</script>
+</body>
+</html>
